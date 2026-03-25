@@ -1,0 +1,5 @@
+{
+  "name": "AutoShield MVP",
+  "description": "An AI-powered autonomous security system for real-time threat detection, prioritization, and automated response, now powered by Supabase.",
+  "requestFramePermissions": []
+}
