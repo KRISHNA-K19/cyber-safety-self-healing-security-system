@@ -13,14 +13,18 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 // Initialize Supabase
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseKey = process.env.SUPABASE_ANON_KEY;
+const supabaseUrl = process.env.SUPABASE_URL || '';
+const supabaseKey = process.env.SUPABASE_ANON_KEY || '';
 
 if (!supabaseUrl || !supabaseKey) {
-  console.warn('[AUTOSHIELD] Supabase credentials missing in backend. Check .env.');
+  console.warn('[AUTOSHIELD] Supabase credentials missing in backend. Please configure SUPABASE_URL and SUPABASE_ANON_KEY in Settings > Secrets.');
 }
 
-const supabase = createClient(supabaseUrl || '', supabaseKey || '');
+// Use a placeholder URL if missing to prevent "supabaseUrl is required" crash
+const supabase = createClient(
+  supabaseUrl || 'https://placeholder.supabase.co',
+  supabaseKey || 'placeholder'
+);
 
 async function startServer() {
   const app = express();
@@ -129,6 +133,7 @@ async function startServer() {
   ];
 
   function broadcast(data: any) {
+    console.log(`[AUTOSHIELD] Broadcasting: ${data.type}`);
     wss.clients.forEach((client) => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(JSON.stringify(data));
@@ -140,10 +145,13 @@ async function startServer() {
     ws.send(JSON.stringify({ type: 'INIT', isSimulationRunning, logs, threats }));
     
     ws.on('message', (message) => {
+      console.log('[AUTOSHIELD] Received message:', message.toString());
       const data = JSON.parse(message.toString());
       if (data.type === 'START_SIMULATION') {
+        console.log('[AUTOSHIELD] Starting simulation...');
         startSimulation();
       } else if (data.type === 'STOP_SIMULATION') {
+        console.log('[AUTOSHIELD] Stopping simulation...');
         stopSimulation();
       }
     });
@@ -154,23 +162,34 @@ async function startServer() {
     isSimulationRunning = true;
     broadcast({ type: 'SIMULATION_STATUS', running: true });
     
+    // Background noise simulation (Multiple IPs)
     simulationInterval = setInterval(() => {
       generateLog();
-    }, 3000);
-    console.log('[AUTOSHIELD] Simulation started');
+    }, 2500);
+
+    console.log('[AUTOSHIELD] Real-time monitoring active with background noise');
   }
 
   function stopSimulation() {
+    if (!isSimulationRunning) return;
     isSimulationRunning = false;
     if (simulationInterval) {
       clearInterval(simulationInterval);
       simulationInterval = null;
     }
     broadcast({ type: 'SIMULATION_STATUS', running: false });
-    console.log('[AUTOSHIELD] Simulation stopped');
+    console.log('[AUTOSHIELD] Monitoring paused');
   }
 
-  // AI Prioritization Model (Simulated scikit-learn)
+  /**
+   * AI Prioritization Model
+   * 
+   * How threat scoring works:
+   * 1. Severity is initially mapped from the attack intensity level (LOW/MEDIUM/HIGH).
+   * 2. A base score is calculated (0.2, 0.5, 0.8).
+   * 3. Behavioral variance is added based on the number of recent failures from the same IP.
+   * 4. Honeypot hits are given absolute priority (HIGH severity, 99% confidence).
+   */
   function aiPrioritize(ip: string, recentFailures: number, attackType: string, level: string, asset: string): { severity: 'LOW' | 'MEDIUM' | 'HIGH', confidence: number, explanation: string } {
     let score = 0;
     if (level === 'HIGH') score = 0.8;
@@ -200,11 +219,19 @@ async function startServer() {
     return { severity, confidence, explanation };
   }
 
-  // Automated Response (Enhanced Isolation & Regeneration)
+  /**
+   * Automated Response Pipeline
+   * 
+   * How automated response works:
+   * 1. Nuanced actions are selected based on threat type and severity.
+   * 2. Step 6: Mitigation is applied (e.g., rate limiting, IP blocking, quarantine).
+   * 3. Step 7: Self-healing is triggered for MEDIUM/HIGH threats (e.g., service restart).
+   * 4. Step 8: Dashboard is updated with the final recovery state.
+   */
   async function automatedResponse(threat: Threat) {
     console.log(`[AUTOSHIELD] Step 6: Automated Response for ${threat.id} (Type: ${threat.type}, Severity: ${threat.severity})...`);
     threat.currentStep = 6;
-    broadcast({ type: 'SYSTEM_STEP', step: 6 });
+    broadcast({ type: 'SYSTEM_STEP', step: 6, ip: threat.ip });
     broadcast({ type: 'THREAT_UPDATE', threat });
 
     let action = '';
@@ -256,7 +283,7 @@ async function startServer() {
     }
 
     // Step 6: Apply Action
-    const responseDelay = threat.affectedAsset.includes('Honeypot') ? 500 : 3000;
+    const responseDelay = threat.affectedAsset.includes('Honeypot') ? 300 : 1500;
     setTimeout(async () => {
       threat.status = status;
       threat.actionTaken = action;
@@ -282,11 +309,13 @@ async function startServer() {
       setTimeout(async () => {
         console.log(`[AUTOSHIELD] Step 7: Self-Healing for ${threat.id}...`);
         threat.currentStep = 7;
-        broadcast({ type: 'SYSTEM_STEP', step: 7 });
+        broadcast({ type: 'SYSTEM_STEP', step: 7, ip: threat.ip });
         
         let healingAction = '';
         if (threat.severity === 'HIGH') {
-          healingAction = ` | [RESTART] Rebooting ${threat.affectedAsset} to clear memory hooks...`;
+          healingAction = ` | [RESTART] Initiating service reboot for ${threat.affectedAsset}...`;
+          // Broadcast a system restart event to the frontend
+          broadcast({ type: 'SYSTEM_RESTART', asset: threat.affectedAsset });
         } else {
           healingAction = ` | [VERIFY] Verifying system integrity and clearing caches...`;
         }
@@ -301,18 +330,29 @@ async function startServer() {
 
         broadcast({ type: 'THREAT_UPDATE', threat });
 
-        // Step 8: Dashboard Visualization (Final State)
+        // Step 8: Dashboard Visualization (Final State & Reconfiguration)
         setTimeout(async () => {
           console.log(`[AUTOSHIELD] Step 8: Dashboard Visualization for ${threat.id}...`);
           threat.currentStep = 8;
-          broadcast({ type: 'SYSTEM_STEP', step: 8 });
+          broadcast({ type: 'SYSTEM_STEP', step: 8, ip: threat.ip });
           threat.status = 'RECOVERED';
           
           let finalAction = '';
           if (threat.severity === 'HIGH') {
-            finalAction = ` | [REGENERATE] System state restored from gold image. Integrity verified.`;
+            finalAction = ` | [RESTORE] Clean state restored. System reconfigured with new firewall rules.`;
+            // Add a reconfiguration log
+            const configLog: Log = {
+              id: `C-${Math.random().toString(36).substr(2, 5).toUpperCase()}`,
+              timestamp: new Date(),
+              ip: 'SYSTEM',
+              event: 'RECONFIGURE',
+              status: 'SUCCESS',
+              details: `Auto-reconfiguration complete. Firewall rules updated to block ${threat.ip} permanently.`
+            };
+            logs = [configLog, ...logs].slice(0, 50);
+            broadcast({ type: 'NEW_LOG', log: configLog });
           } else {
-            finalAction = ` | [CLEARED] Normal operations resumed. Monitoring active.`;
+            finalAction = ` | [CLEAN] Threat neutralized. System state verified.`;
           }
           
           threat.actionTaken = `${threat.actionTaken}${finalAction}`;
@@ -327,17 +367,18 @@ async function startServer() {
           }
 
           broadcast({ type: 'THREAT_UPDATE', threat });
-        }, 5000);
-      }, 4000);
+        }, 1500);
+      }, 1500);
     }, responseDelay);
   }
 
   // Log Ingestion Pipeline
   async function generateLog() {
+    console.log('[AUTOSHIELD] Generating log...');
     // Step 1: Attack Simulation
     broadcast({ type: 'SYSTEM_STEP', step: 1 });
     
-    const isAttack = Math.random() > 0.8;
+    const isAttack = Math.random() > 0.6; // Increased attack frequency
     const ip = IPS[Math.floor(Math.random() * IPS.length)];
     const attack = ATTACKS[Math.floor(Math.random() * ATTACKS.length)];
     
@@ -373,75 +414,229 @@ async function startServer() {
       const recentFailures = logs.filter(l => l.ip === ip && l.status === 'FAILED').length;
       
       // Honeypot hits trigger detection immediately (recentFailures >= 1)
-      const threshold = attack.asset.includes('Honeypot') ? 1 : 3;
+      const threshold = attack.asset.includes('Honeypot') ? 1 : 2; // Reduced threshold
 
       if (recentFailures >= threshold) {
-        const THREAT_WINDOW_MS = 60000; // 1 minute window for grouping
-        const existing = threats.find(t => 
-          t.ip === ip && 
-          t.type === attack.type && 
-          (t.status !== 'RECOVERED' || (Date.now() - new Date(t.timestamp).getTime() < THREAT_WINDOW_MS))
-        );
-
-        if (existing) {
-          existing.hitCount = (existing.hitCount || 1) + 1;
-          // Update Supabase if possible (ignoring errors if column missing)
-          try {
-            await supabase.from('threats').update({ hit_count: existing.hitCount }).eq('id', existing.id);
-          } catch (e) {}
-          
-          broadcast({ type: 'THREAT_UPDATE', threat: existing });
-          return;
-        }
-
-        console.log(`[AUTOSHIELD] Step 4: Anomaly Detected for ${ip} (${attack.type})`);
-          
-          // Step 5: Threat Scoring
+        handleThreatDetection(ip, attack);
+      } else {
+        // Attack detected but below threshold
+        setTimeout(() => {
           broadcast({ type: 'SYSTEM_STEP', step: 5 });
-          const aiResult = aiPrioritize(ip, recentFailures, attack.type, attack.level, attack.asset);
-          console.log(`[AUTOSHIELD] Step 5: Threat Scoring for ${ip} - Severity: ${aiResult.severity}`);
+          setTimeout(() => {
+            broadcast({ type: 'SYSTEM_STEP', step: 6 });
+            setTimeout(() => {
+              broadcast({ type: 'SYSTEM_STEP', step: 7 });
+              setTimeout(() => {
+                broadcast({ type: 'SYSTEM_STEP', step: 8 });
+              }, 200);
+            }, 200);
+          }, 200);
+        }, 200);
+      }
+    } else {
+      // Normal flow: complete the pipeline with "Safe" status
+      setTimeout(() => {
+        broadcast({ type: 'SYSTEM_STEP', step: 4 }); // Detection: No Anomaly
+        setTimeout(() => {
+          broadcast({ type: 'SYSTEM_STEP', step: 5 }); // Scoring: Zero Risk
+          setTimeout(() => {
+            broadcast({ type: 'SYSTEM_STEP', step: 6 }); // Response: No Action
+            setTimeout(() => {
+              broadcast({ type: 'SYSTEM_STEP', step: 7 }); // Healing: System Healthy
+              setTimeout(() => {
+                broadcast({ type: 'SYSTEM_STEP', step: 8 }); // Visualization: Dashboard Updated
+              }, 500);
+            }, 500);
+          }, 500);
+        }, 500);
+      }, 500);
+    }
+  }
 
-          const newThreat: Threat = {
-            id: `T-${Math.random().toString(36).substr(2, 4).toUpperCase()}`,
-            ip,
-            type: attack.type,
-            affectedAsset: attack.asset,
-            severity: aiResult.severity,
-            confidence: aiResult.confidence,
-            status: 'DETECTED',
-            timestamp: new Date(),
-            aiExplanation: aiResult.explanation,
-            currentStep: 5,
-            hitCount: 1
-          };
+  // --- REAL-TIME MONITORING MIDDLEWARE ---
 
-          // Save to Supabase
-          try {
-            if (supabaseUrl && supabaseKey) {
-              const { error } = await supabase.from('threats').insert([{
-                id: newThreat.id,
-                ip: newThreat.ip,
-                type: newThreat.type,
-                affected_asset: newThreat.affectedAsset,
-                severity: newThreat.severity,
-                confidence: newThreat.confidence,
-                status: newThreat.status,
-                timestamp: newThreat.timestamp,
-                ai_explanation: newThreat.aiExplanation
-              }]);
-              if (error) throw error;
-            }
-          } catch (err: any) {
-            console.error('[AUTOSHIELD] Error inserting threat:', err.message || JSON.stringify(err));
-          }
+  async function logRequest(req: express.Request, res: express.Response, eventType: string, status: 'SUCCESS' | 'FAILED' | 'SUSPICIOUS', details: string, attack?: any) {
+    if (!isSimulationRunning) return;
 
-          threats = [newThreat, ...threats];
-          broadcast({ type: 'NEW_THREAT', threat: newThreat });
+    const ip = (req.headers['x-forwarded-for'] as string || req.socket.remoteAddress || 'unknown').split(',')[0].trim();
+    
+    const newLog: Log = {
+      id: `L-${Math.random().toString(36).substr(2, 5).toUpperCase()}`,
+      timestamp: new Date(),
+      ip,
+      event: eventType,
+      status,
+      details
+    };
 
-          // Step 6: Automated Response
-          automatedResponse(newThreat);
+    // Step 1-3: Monitoring
+    broadcast({ type: 'SYSTEM_STEP', step: 1, ip });
+    setTimeout(() => broadcast({ type: 'SYSTEM_STEP', step: 2, ip }), 200);
+    setTimeout(() => broadcast({ type: 'SYSTEM_STEP', step: 3, ip }), 400);
+
+    try {
+      if (supabaseUrl && supabaseKey) {
+        await supabase.from('logs').insert([newLog]);
+      }
+    } catch (err: any) {
+      console.error('[AUTOSHIELD] Error inserting log:', err.message || JSON.stringify(err));
+    }
+
+    logs = [newLog, ...logs].slice(0, 50);
+    broadcast({ type: 'NEW_LOG', log: newLog });
+
+    if (status !== 'SUCCESS' || attack) {
+      broadcast({ type: 'SYSTEM_STEP', step: 4, ip });
+      const recentFailures = logs.filter(l => l.ip === ip && l.status === 'FAILED').length;
+      const threshold = (attack?.asset?.includes('Honeypot') || status === 'SUSPICIOUS') ? 1 : 3;
+
+      if (recentFailures >= threshold || attack) {
+        handleThreatDetection(ip, attack || { type: 'Anomalous Request', asset: 'Web Gateway', level: 'MEDIUM', event: eventType });
+      } else {
+        // Pipeline completion for minor issues
+        setTimeout(() => {
+          broadcast({ type: 'SYSTEM_STEP', step: 5, ip });
+          setTimeout(() => {
+            broadcast({ type: 'SYSTEM_STEP', step: 6, ip });
+            setTimeout(() => {
+              broadcast({ type: 'SYSTEM_STEP', step: 7, ip });
+              setTimeout(() => {
+                broadcast({ type: 'SYSTEM_STEP', step: 8, ip });
+              }, 300);
+            }, 300);
+          }, 300);
+        }, 300);
+      }
+    } else {
+      // Pipeline completion for normal traffic
+      setTimeout(() => {
+        broadcast({ type: 'SYSTEM_STEP', step: 4, ip });
+        setTimeout(() => {
+          broadcast({ type: 'SYSTEM_STEP', step: 5, ip });
+          setTimeout(() => {
+            broadcast({ type: 'SYSTEM_STEP', step: 6, ip });
+            setTimeout(() => {
+              broadcast({ type: 'SYSTEM_STEP', step: 7, ip });
+              setTimeout(() => {
+                broadcast({ type: 'SYSTEM_STEP', step: 8, ip });
+              }, 300);
+            }, 300);
+          }, 300);
+        }, 300);
+      }, 300);
+    }
+  }
+
+  const honeypotPaths = ['/admin', '/wp-admin', '/.env', '/config.php', '/api/v1/debug'];
+
+  app.use((req, res, next) => {
+    const start = Date.now();
+    
+    // Check Honeypot first
+    if (honeypotPaths.includes(req.path)) {
+      const attack = { type: 'Reconnaissance', asset: 'Honeypot Server (Deception)', level: 'HIGH', event: 'HONEYPOT_HIT' };
+      logRequest(req, res, 'HONEYPOT_HIT', 'SUSPICIOUS', `CRITICAL: Unauthorized access to deception endpoint ${req.path}`, attack);
+      return res.status(404).send('Not Found');
+    }
+
+    res.on('finish', () => {
+      const duration = Date.now() - start;
+      const status = res.statusCode >= 400 ? 'FAILED' : 'SUCCESS';
+      const eventType = req.method + ' ' + req.path;
+      const details = `${req.method} ${req.path} returned ${res.statusCode} in ${duration}ms`;
+      
+      // Don't log static assets or internal vite requests to keep it clean
+      if (!req.path.includes('.') && !req.path.startsWith('/@') && !req.path.startsWith('/node_modules')) {
+        logRequest(req, res, eventType, status, details);
+      }
+    });
+    
+    next();
+  });
+
+  async function handleThreatDetection(ip: string, attack: any) {
+    // Step 5: Threat Scoring
+    broadcast({ type: 'SYSTEM_STEP', step: 5, ip });
+    
+    const THREAT_WINDOW_MS = 60000;
+    const existing = threats.find(t => 
+      t.ip === ip && 
+      t.type === attack.type && 
+      (t.status !== 'RECOVERED' || (Date.now() - new Date(t.timestamp).getTime() < THREAT_WINDOW_MS))
+    );
+
+    if (existing) {
+      existing.hitCount = (existing.hitCount || 1) + 1;
+      existing.currentStep = 5;
+      try {
+        await supabase.from('threats').update({ hit_count: existing.hitCount }).eq('id', existing.id);
+      } catch (e) {}
+      broadcast({ type: 'THREAT_UPDATE', threat: existing });
+      automatedResponse(existing);
+      return;
+    }
+
+    const ipLogs = logs.filter(l => l.ip === ip);
+    const recentFailures = ipLogs.filter(l => l.status === 'FAILED').length;
+    
+    // Smart Categorization
+    let detectedType = attack.type;
+    let detectedAsset = attack.asset;
+    let detectedLevel = attack.level;
+
+    if (detectedType === 'Anomalous Request') {
+      const uniqueEvents = new Set(ipLogs.map(l => l.event)).size;
+      const totalRequests = ipLogs.length;
+      
+      if (recentFailures > 10) {
+        detectedType = 'DDoS / Resource Exhaustion';
+        detectedLevel = 'HIGH';
+      } else if (uniqueEvents > 5 && recentFailures > 5) {
+        detectedType = 'Directory Brute Force / Recon';
+        detectedLevel = 'MEDIUM';
+      } else if (ipLogs.some(l => l.details.includes('500'))) {
+        detectedType = 'Exploitation Attempt';
+        detectedLevel = 'MEDIUM';
       }
     }
+
+    const aiResult = aiPrioritize(ip, recentFailures, detectedType, detectedLevel, detectedAsset);
+
+    const newThreat: Threat = {
+      id: `T-${Math.random().toString(36).substr(2, 4).toUpperCase()}`,
+      ip,
+      type: detectedType,
+      affectedAsset: detectedAsset,
+      severity: aiResult.severity,
+      confidence: aiResult.confidence,
+      status: 'DETECTED',
+      timestamp: new Date(),
+      aiExplanation: aiResult.explanation,
+      currentStep: 5,
+      hitCount: 1
+    };
+
+    try {
+      if (supabaseUrl && supabaseKey) {
+        await supabase.from('threats').insert([{
+          id: newThreat.id,
+          ip: newThreat.ip,
+          type: newThreat.type,
+          affected_asset: newThreat.affectedAsset,
+          severity: newThreat.severity,
+          confidence: newThreat.confidence,
+          status: newThreat.status,
+          timestamp: newThreat.timestamp,
+          ai_explanation: newThreat.aiExplanation
+        }]);
+      }
+    } catch (err: any) {
+      console.error('[AUTOSHIELD] Error inserting threat:', err.message || JSON.stringify(err));
+    }
+
+    threats = [newThreat, ...threats];
+    broadcast({ type: 'NEW_THREAT', threat: newThreat });
+    automatedResponse(newThreat);
   }
 
   // --- VITE MIDDLEWARE ---

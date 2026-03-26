@@ -16,7 +16,8 @@ import {
   Server,
   Network,
   Eye,
-  Trash2
+  Trash2,
+  Loader2
 } from 'lucide-react';
 import { 
   AreaChart,
@@ -31,18 +32,17 @@ import { format } from 'date-fns';
 import { motion, AnimatePresence } from 'motion/react';
 import { LogEntry, Threat } from './types';
 import { cn } from './lib/utils';
-import { supabase } from './services/supabase';
-
+import { LogOut, User, Wifi, WifiOff } from 'lucide-react';
 
 const SYSTEM_STEPS = [
-  { id: 1, label: 'Attack Simulation', icon: Zap, color: 'text-yellow-500' },
-  { id: 2, label: 'Log Generation', icon: Terminal, color: 'text-blue-400' },
-  { id: 3, label: 'Monitoring', icon: Eye, color: 'text-blue-500' },
-  { id: 4, label: 'Detection', icon: AlertTriangle, color: 'text-red-500' },
-  { id: 5, label: 'Threat Scoring', icon: Cpu, color: 'text-purple-400' },
-  { id: 6, label: 'Automated Response', icon: Lock, color: 'text-orange-500' },
-  { id: 7, label: 'Self-Healing', icon: RefreshCw, color: 'text-green-500' },
-  { id: 8, label: 'Dashboard Visualization', icon: Activity, color: 'text-green-400' },
+  { id: 1, label: 'Traffic Ingestion', icon: Zap, color: 'text-yellow-500' },
+  { id: 2, label: 'Log Parsing', icon: Terminal, color: 'text-blue-400' },
+  { id: 3, label: 'Real-time Monitoring', icon: Eye, color: 'text-blue-500' },
+  { id: 4, label: 'Anomaly Detection', icon: AlertTriangle, color: 'text-red-500' },
+  { id: 5, label: 'AI Threat Scoring', icon: Cpu, color: 'text-purple-400' },
+  { id: 6, label: 'Automated Mitigation', icon: Lock, color: 'text-orange-500' },
+  { id: 7, label: 'Service Restart & Healing', icon: RefreshCw, color: 'text-green-500' },
+  { id: 8, label: 'System Reconfiguration', icon: Activity, color: 'text-green-400' },
 ];
 
 function SystemFlow({ currentStep = 0 }: { currentStep?: number }) {
@@ -90,50 +90,111 @@ export default function App() {
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [threats, setThreats] = useState<Threat[]>([]);
   const [uptime, setUptime] = useState(0);
-  const [isSimulationRunning, setIsSimulationRunning] = useState(false);
+  const [isMonitoringActive, setIsMonitoringActive] = useState(false);
   const [systemStep, setSystemStep] = useState(0);
+  const [activeIp, setActiveIp] = useState<string | null>(null);
   const [selectedThreat, setSelectedThreat] = useState<Threat | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
+  const [totalIngested, setTotalIngested] = useState(0);
+  const [systemLoad, setSystemLoad] = useState(14);
+  const [restartingAsset, setRestartingAsset] = useState<string | null>(null);
+  const [isWsConnected, setIsWsConnected] = useState(false);
   const wsRef = useRef<WebSocket | null>(null);
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const ws = new WebSocket(`${protocol}//${window.location.host}`);
-    wsRef.current = ws;
+    let ws: WebSocket | null = null;
+    let reconnectTimeout: NodeJS.Timeout | null = null;
 
-    ws.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      
-      if (data.type === 'INIT') {
-        setLogs(data.logs);
-        setThreats(data.threats);
-        setIsSimulationRunning(data.isSimulationRunning);
-      } else if (data.type === 'NEW_LOG') {
-        setLogs(prev => [data.log, ...prev].slice(0, 50));
-      } else if (data.type === 'NEW_THREAT') {
-        setThreats(prev => {
-          if (prev.some(t => t.id === data.threat.id)) return prev;
-          return [data.threat, ...prev];
-        });
-      } else if (data.type === 'THREAT_UPDATE') {
-        setThreats(prev => prev.map(t => t.id === data.threat.id ? data.threat : t));
-        setSelectedThreat(prev => prev?.id === data.threat.id ? data.threat : prev);
-      } else if (data.type === 'SIMULATION_STATUS') {
-        setIsSimulationRunning(data.running);
-      } else if (data.type === 'SYSTEM_STEP') {
-        setSystemStep(data.step);
-      }
+    const connect = () => {
+      console.log('[AUTOSHIELD] Initializing WebSocket...');
+      const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      const wsUrl = `${protocol}//${window.location.host}`;
+      ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        console.log('[AUTOSHIELD] WebSocket connected');
+        setIsWsConnected(true);
+        if (reconnectTimeout) {
+          clearTimeout(reconnectTimeout);
+          reconnectTimeout = null;
+        }
+      };
+
+      ws.onmessage = (event) => {
+        const data = JSON.parse(event.data);
+        console.log('[AUTOSHIELD] Received message:', data.type);
+        
+        if (data.type === 'INIT') {
+          setLogs(data.logs);
+          setThreats(data.threats);
+          setIsMonitoringActive(data.isSimulationRunning);
+          setTotalIngested(data.logs.length);
+        } else if (data.type === 'NEW_LOG') {
+          setLogs(prev => [data.log, ...prev].slice(0, 50));
+          setTotalIngested(prev => prev + 1);
+          setSystemLoad(prev => Math.min(95, prev + Math.random() * 5));
+          if (data.log.status === 'SUSPICIOUS' || data.log.event === 'HONEYPOT_HIT') {
+            setActiveIp(data.log.ip);
+          }
+        } else if (data.type === 'NEW_THREAT') {
+          setThreats(prev => {
+            if (prev.some(t => t.id === data.threat.id)) return prev;
+            return [data.threat, ...prev];
+          });
+          setActiveIp(data.threat.ip);
+        } else if (data.type === 'THREAT_UPDATE') {
+          setThreats(prev => prev.map(t => t.id === data.threat.id ? data.threat : t));
+          setSelectedThreat(prev => prev?.id === data.threat.id ? data.threat : prev);
+          setActiveIp(data.threat.ip);
+        } else if (data.type === 'SIMULATION_STATUS') {
+          console.log('[AUTOSHIELD] Simulation status updated:', data.running);
+          setIsMonitoringActive(data.running);
+        } else if (data.type === 'SYSTEM_STEP') {
+          setSystemStep(data.step);
+          if (data.ip) setActiveIp(data.ip);
+        } else if (data.type === 'SYSTEM_RESTART') {
+          setRestartingAsset(data.asset);
+          setSystemLoad(99);
+          setTimeout(() => {
+            setRestartingAsset(null);
+            setSystemLoad(5);
+          }, 3000);
+        }
+      };
+
+      ws.onerror = (error) => {
+        console.error('[AUTOSHIELD] WebSocket error:', error);
+      };
+
+      ws.onclose = () => {
+        console.log('[AUTOSHIELD] WebSocket closed. Attempting reconnect in 3s...');
+        setIsWsConnected(false);
+        reconnectTimeout = setTimeout(connect, 3000);
+      };
     };
 
+    connect();
+
     return () => {
-      ws.close();
+      if (ws) ws.close();
+      if (reconnectTimeout) clearTimeout(reconnectTimeout);
     };
   }, []);
 
   useEffect(() => {
     const timer = setInterval(() => setUptime(prev => prev + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
+    const loadTimer = setInterval(() => {
+      setSystemLoad(prev => {
+        const target = isMonitoringActive ? 25 + Math.random() * 15 : 5 + Math.random() * 5;
+        return prev + (target - prev) * 0.1;
+      });
+    }, 2000);
+    return () => {
+      clearInterval(timer);
+      clearInterval(loadTimer);
+    };
+  }, [isMonitoringActive]);
 
   const stats = useMemo(() => ({
     totalEvents: logs.length,
@@ -155,11 +216,14 @@ export default function App() {
     setIsChatOpen(true);
   };
 
-  const toggleSimulation = () => {
+  const toggleMonitoring = () => {
+    console.log('[AUTOSHIELD] Toggling monitoring...', { isMonitoringActive, wsState: wsRef.current?.readyState });
     if (wsRef.current?.readyState === WebSocket.OPEN) {
       wsRef.current.send(JSON.stringify({ 
-        type: isSimulationRunning ? 'STOP_SIMULATION' : 'START_SIMULATION' 
+        type: isMonitoringActive ? 'STOP_SIMULATION' : 'START_SIMULATION' 
       }));
+    } else {
+      console.error('[AUTOSHIELD] Cannot toggle monitoring: WebSocket not open');
     }
   };
 
@@ -176,6 +240,41 @@ export default function App() {
     <div className="min-h-screen flex flex-col p-4 md:p-6 gap-6 max-w-[1800px] mx-auto bg-[#050505] text-[#e0e0e0] cyber-grid relative">
       <div className="scanline" />
       
+      <AnimatePresence>
+        {restartingAsset && (
+          <motion.div 
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] bg-black/90 backdrop-blur-md flex flex-col items-center justify-center gap-6"
+          >
+            <div className="relative">
+              <RefreshCw className="w-16 h-16 text-blue-500 animate-spin" />
+              <div className="absolute inset-0 bg-blue-500/20 blur-2xl animate-pulse" />
+            </div>
+            <div className="text-center">
+              <h2 className="text-2xl font-black italic tracking-tighter uppercase glitch-text" data-text="SYSTEM REBOOT">
+                SYSTEM REBOOT
+              </h2>
+              <p className="text-xs font-mono text-blue-400/70 uppercase tracking-[0.3em] mt-2">
+                Restarting: {restartingAsset}
+              </p>
+              <div className="mt-8 w-64 h-1 bg-white/10 rounded-full overflow-hidden">
+                <motion.div 
+                  initial={{ width: 0 }}
+                  animate={{ width: '100%' }}
+                  transition={{ duration: 3 }}
+                  className="h-full bg-blue-500"
+                />
+              </div>
+              <p className="text-[10px] font-mono text-white/30 uppercase mt-4 animate-pulse">
+                Restoring clean state & reconfiguring security protocols...
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
       {/* Header */}
       <header className="flex flex-col md:flex-row justify-between items-start md:items-center cyber-border p-6 gap-6">
         <div className="flex items-center gap-4">
@@ -195,26 +294,42 @@ export default function App() {
         <div className="flex items-center gap-8">
           <div className="flex items-center gap-4 border-r border-white/10 pr-8">
             <div className="text-right">
+              <p className="col-header">Connection</p>
+              <p className={cn(
+                "text-xs font-black font-mono uppercase flex items-center gap-1.5",
+                isWsConnected ? "text-green-500" : "text-red-500"
+              )}>
+                {isWsConnected ? <Wifi className="w-3 h-3" /> : <WifiOff className="w-3 h-3" />}
+                {isWsConnected ? 'Online' : 'Offline'}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4 border-r border-white/10 pr-8">
+            <div className="text-right">
               <p className="col-header">Operator</p>
               <p className="text-xs font-black font-mono text-white/90 truncate max-w-[150px]">
-                ROOT_ADMIN
+                OPERATOR-01
               </p>
+            </div>
+            <div className="p-2 bg-blue-500/10 border border-blue-500/30 text-blue-500">
+              <User className="w-4 h-4" />
             </div>
           </div>
 
           <motion.button 
             whileHover={{ scale: 1.05 }}
             whileTap={{ scale: 0.95 }}
-            onClick={toggleSimulation}
+            onClick={toggleMonitoring}
             className={cn(
               "px-8 py-3 text-xs font-black uppercase border-2 transition-all flex items-center gap-2 cyber-glow",
-              isSimulationRunning 
+              isMonitoringActive 
                 ? "border-red-500 text-red-500 bg-red-500/10 hover:bg-red-500/20" 
                 : "border-green-500 text-green-500 bg-green-500/10 hover:bg-green-500/20"
             )}
           >
             <Power className="w-4 h-4" />
-            {isSimulationRunning ? 'Kill Simulation' : 'Boot Simulation'}
+            {isMonitoringActive ? 'Stop Monitoring' : 'Start Monitoring'}
           </motion.button>
 
           <div className="flex gap-8 border-l border-white/10 pl-8">
@@ -242,7 +357,28 @@ export default function App() {
         <div className="flex justify-between items-end mb-6">
           <div>
             <h2 className="text-xs font-black uppercase tracking-[0.3em] text-blue-400 mb-1">Autonomous Defense Pipeline</h2>
-            <p className="text-[10px] font-mono text-white/30 uppercase">Real-time execution of the 8-stage security protocol</p>
+            <div className="flex items-center gap-2">
+              <p className="text-[10px] font-mono text-white/30 uppercase">Real-time execution of the 8-stage security protocol</p>
+              {activeIp && isMonitoringActive && (
+                <div className={cn(
+                  "flex items-center gap-1.5 px-2 py-0.5 border rounded-sm transition-colors duration-500",
+                  threats.some(t => t.ip === activeIp && t.status === 'DETECTED')
+                    ? "bg-red-500/10 border-red-500/40"
+                    : "bg-blue-500/10 border-blue-500/20"
+                )}>
+                  <span className={cn(
+                    "text-[8px] font-black uppercase tracking-widest",
+                    threats.some(t => t.ip === activeIp && t.status === 'DETECTED') ? "text-red-500" : "text-blue-400"
+                  )}>
+                    {threats.some(t => t.ip === activeIp && t.status === 'DETECTED') ? 'Threat Vector:' : 'Tracking IP:'}
+                  </span>
+                  <span className="text-[8px] font-mono text-white/70">{activeIp}</span>
+                  {threats.some(t => t.ip === activeIp && t.status === 'DETECTED') && (
+                    <div className="w-1 h-1 rounded-full bg-red-500 animate-ping" />
+                  )}
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex gap-4">
             <div className="flex items-center gap-2">
@@ -253,8 +389,8 @@ export default function App() {
         </div>
         <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-4">
           {SYSTEM_STEPS.map((step, i) => {
-            const isProcessing = isSimulationRunning && systemStep === step.id;
-            const isCompleted = isSimulationRunning && systemStep > step.id;
+            const isProcessing = isMonitoringActive && systemStep === step.id;
+            const isCompleted = isMonitoringActive && systemStep > step.id;
             
             return (
               <motion.div 
@@ -307,10 +443,10 @@ export default function App() {
           {/* Stats Bento */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
             {[
-              { label: 'Ingested Logs', value: logs.length, icon: Terminal, color: 'text-blue-400' },
+              { label: 'Ingested Logs', value: totalIngested, icon: Terminal, color: 'text-blue-400' },
               { label: 'Active Threats', value: stats.activeThreats, icon: AlertTriangle, color: 'text-red-500' },
               { label: 'Mitigated', value: stats.mitigated, icon: Lock, color: 'text-green-500' },
-              { label: 'System Load', value: '14%', icon: Cpu, color: 'text-purple-400' },
+              { label: 'System Load', value: `${systemLoad.toFixed(1)}%`, icon: Cpu, color: 'text-purple-400' },
             ].map((stat, i) => (
               <motion.div 
                 initial={{ opacity: 0, y: 20 }}
@@ -388,8 +524,8 @@ export default function App() {
                   <Trash2 className="w-3 h-3" />
                 </button>
                 <div className="flex items-center gap-1">
-                  <div className={cn("w-2 h-2 rounded-full", isSimulationRunning ? "bg-green-500 animate-pulse" : "bg-red-500")} />
-                  <span className="text-[10px] font-mono uppercase opacity-50">{isSimulationRunning ? 'Active' : 'Offline'}</span>
+                  <div className={cn("w-2 h-2 rounded-full", isMonitoringActive ? "bg-green-500 animate-pulse" : "bg-red-500")} />
+                  <span className="text-[10px] font-mono uppercase opacity-50">{isMonitoringActive ? 'Active' : 'Offline'}</span>
                 </div>
               </div>
             </div>
