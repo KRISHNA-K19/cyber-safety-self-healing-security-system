@@ -2,6 +2,9 @@
 
 An AI-powered autonomous Security Operations Center (SOC) that automatically detects cyber threats, prioritizes them using machine learning, triggers self-healing responses — and visualizes everything through a live dashboard. No human intervention required.
 
+<img width="1919" height="1079" alt="Screenshot 2026-05-26 170701" src="https://github.com/user-attachments/assets/c84fb69c-0340-4137-8615-e0a68a9bc5bf" />
+
+
 **Live Demo**
 
       🖥️ Live Platform - ais-pre-3hh2fj52fzlq53ipk6a7hy-637782299501.asia-southeast1.run.app
